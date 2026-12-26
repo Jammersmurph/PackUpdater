@@ -6,6 +6,10 @@ guides. Edit those guides on GitHub. To include a new guide, add its wiki
 filename and title to `pages` in `build.mjs`. Only the generated `dist/`
 directory goes to Pages. Search runs in the browser.
 
+`assets/packupdater.png` is a copy of the official logo from the root of the
+[companion installer](https://github.com/Jammersmurph/packwiz-installer).
+Replace this one file to update the header, homepage, footer and favicon.
+
 ## Preview
 
 Use Node.js 24 or later. From `website/`:

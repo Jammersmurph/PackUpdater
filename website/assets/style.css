@@ -26,7 +26,7 @@ header {background:#0c0b16f7;position:sticky;top:0;z-index:5;border-bottom:1px s
 }
 .bar {height:78px;gap:28px;font-size:.9rem;font-weight:550}
 .brand {font-size:1.36rem;letter-spacing:-.05em;color:var(--text)}
-.brand img {width:29px;image-rendering:pixelated}
+.brand img {height:auto;background:#f0f0f0;border-radius:20%}
 #main-nav {gap:31px;color:var(--soft);margin-left:28px;height:100%}
 #main-nav a[aria-current] {color:var(--accent)}
 .search {margin-left:auto;width:185px;padding:7px 9px 7px 12px;border:1px solid #353145;border-radius:9px;color:#aba7c0;background:#161422;font-size:.84rem;font-weight:450}
@@ -53,9 +53,10 @@ kbd {margin-left:auto;font:12px Inter,sans-serif;color:#bab5ce;border:1px solid 
 .primary:hover {background:#d3baff;color:#180d28}
 .compat {width:fit-content;font-size:.86rem;color:var(--soft);gap:8px}
 .compat b {margin-inline:2px}
-.art {position:absolute;left:74%;top:45%;transform:translate(-50%,-50%);width:min(32vw,465px);pointer-events:none}
-.art img {display:block;image-rendering:pixelated;width:100%;height:auto;filter:drop-shadow(0 8px 14px #270c4e45)}
-.art:before {content:"";position:absolute;inset:-5%;background:radial-gradient(ellipse 39% 34% at 50% 34%,#d69bff96,transparent)}
+.art {position:absolute;left:74%;top:45%;transform:translate(-50%,-50%);width:min(21vw,280px);pointer-events:none}
+.art {overflow:hidden;background:#f0f0f0;border-radius:20%;box-shadow:0 0 0 7px #eedaff24,0 20px 48px #16093266,0 0 84px #cb8fff88}
+/* Frame the original artwork inside its uneven outer border. */
+.art img {display:block;width:100%;height:auto;transform:translateX(1.6%) scale(1.05)}
 .features {display:grid;grid-template-columns:repeat(3,1fr);padding:40px 0 55px;border-bottom:1px solid var(--line)}
 .features div {padding-inline:clamp(22px,3.5vw,56px)}
 .features div+div {border-left:1px solid var(--line)}
@@ -84,7 +85,7 @@ kbd {margin-left:auto;font:12px Inter,sans-serif;color:#bab5ce;border:1px solid 
 footer {border-top:1px solid var(--line);color:var(--soft);font-size:.87rem}
 footer .wrap {padding-block:30px;gap:26px;flex-wrap:wrap}
 footer .brand {font-size:1.14rem}
-footer img {max-width:22px}
+footer img {max-width:34px}
 footer span {margin-right:auto}
 footer a {gap:4px}
 /* Guides */
@@ -140,7 +141,7 @@ dialog input {flex:1;min-width:0;background:none;outline:none!important;font:inh
   #main-nav {margin:0;gap:21px}
   .hero h1 {font-size:7.2vw}
   .hero p {max-width:47vw}
-  .art {width:36vw;left:77%}
+  .art {width:24vw;left:77%}
 }
 @media(max-width:850px){
   .bar {gap:20px;height:68px}
@@ -166,14 +167,14 @@ dialog input {flex:1;min-width:0;background:none;outline:none!important;font:inh
   #main-nav.open {display:grid}
   .menu {display:flex;font-size:1.16rem}
   .brand {font-size:1.18rem;gap:8px}
-  .brand img {width:24px}
+  .brand img {width:34px}
   .hero-inner {min-height:0;display:block}
   .intro {text-align:center;padding:42px 0 min(67vw,320px)}
   .release,.compat,.hero p {margin-inline:auto}
   .hero p {max-width:405px;font-size:1.03rem;line-height:1.55}
   .hero h1 {font-size:min(12.5vw,4.5rem);margin:19px 0 15px}
   .landscape {top:auto;bottom:0;height:min(85vw,405px);background-position:80% bottom;background-size:auto 100%;mask-image:linear-gradient(transparent 7%,#000 38%)}
-  .art {left:50%;top:auto;bottom:min(4vw,23px);transform:translateX(-50%);width:min(60vw,274px)}
+  .art {left:50%;top:auto;bottom:min(14vw,70px);transform:translateX(-50%);width:min(42vw,194px)}
   .actions {margin:23px 0 16px;gap:10px;justify-content:center}
   .btn {gap:7px;padding:14px 12px;font-size:clamp(.78rem,3.5vw,.95rem)}
   .btn svg {width:17px;height:17px}

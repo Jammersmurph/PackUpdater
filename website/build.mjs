@@ -38,7 +38,8 @@ const icon = name => read(`node_modules/lucide-static/icons/${name}.svg`, 'utf8'
 const github = `<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.94-2.7-.94-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.22 1.87.87 2.33.67.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.96 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.66 7.66 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.87 3.76-3.65 3.96.29.25.54.74.54 1.49v2.17c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/></svg>`;
 function render(path, title, content, description) {
   const root = '../'.repeat(path.split('/').length - 1) || './';
-  const brand = `<a class="brand" href="${root}"><img src="${root}assets/logo.png" alt="">PackUpdater</a>`;
+  const logo = `${root}assets/packupdater.png`;
+  const brand = `<a class="brand" href="${root}"><img src="${logo}" width="42" height="42" alt="">PackUpdater</a>`;
   const nav = [['','Home'],[docs,'Documentation'],[changelog,'Changelog']].map(([url,text]) =>
     `<a href="${root}${url}" ${url === path || (url === docs && path.startsWith(docs)) ? 'aria-current="page"' : ''}>${text}</a>`).join('');
   mkdirSync(`dist/${path}`, {recursive:true});
@@ -48,7 +49,7 @@ function render(path, title, content, description) {
 <title>${title} · PackUpdater</title>
 <meta name="description" content="${description}">
 <meta name="theme-color" content="#0c0b16">
-<link rel="icon" href="${root}assets/logo.png">
+<link rel="icon" type="image/png" href="${logo}">
 <link rel="stylesheet" href="${root}assets/style.css">
 <script src="${root}assets/site.js" defer></script>
 </head><body data-root="${root}">
@@ -83,7 +84,7 @@ render('', 'Automatic NeoForge modpack updates', `
       <a class="btn" href="${docs}">${icon('book-open')}Documentation</a></div>
       <a class="compat" href="docs/compatibility/">${icon('box')} Minecraft 1.20.1 – 26.3 <b>·</b> NeoForge</a>
     </div>
-    <div class="art"><img src="assets/block.png" alt="" width="215" height="218"></div>
+    <div class="art"><img src="assets/packupdater.png" alt="" width="210" height="210"></div>
   </div>
 </section>
 <section class="wrap features" aria-label="Features">
