@@ -26,7 +26,7 @@ header {background:#0c0b16f7;position:sticky;top:0;z-index:5;border-bottom:1px s
 }
 .bar {height:78px;gap:28px;font-size:.9rem;font-weight:550}
 .brand {font-size:1.36rem;letter-spacing:-.05em;color:var(--text)}
-.brand img {height:auto;background:#f0f0f0;border-radius:20%}
+.brand img {height:auto}
 #main-nav {gap:31px;color:var(--soft);margin-left:28px;height:100%}
 #main-nav a[aria-current] {color:var(--accent)}
 .search {margin-left:auto;width:185px;padding:7px 9px 7px 12px;border:1px solid #353145;border-radius:9px;color:#aba7c0;background:#161422;font-size:.84rem;font-weight:450}
@@ -54,9 +54,7 @@ kbd {margin-left:auto;font:12px Inter,sans-serif;color:#bab5ce;border:1px solid 
 .compat {width:fit-content;font-size:.86rem;color:var(--soft);gap:8px}
 .compat b {margin-inline:2px}
 .art {position:absolute;left:74%;top:45%;transform:translate(-50%,-50%);width:min(21vw,280px);pointer-events:none}
-.art {overflow:hidden;background:#f0f0f0;border-radius:20%;box-shadow:0 0 0 7px #eedaff24,0 20px 48px #16093266,0 0 84px #cb8fff88}
-/* Frame the original artwork inside its uneven outer border. */
-.art img {display:block;width:100%;height:auto;transform:translateX(1.6%) scale(1.05)}
+.art img {display:block;width:100%;height:auto;filter:drop-shadow(0 10px 16px #18093699)}
 .features {display:grid;grid-template-columns:repeat(3,1fr);padding:40px 0 55px;border-bottom:1px solid var(--line)}
 .features div {padding-inline:clamp(22px,3.5vw,56px)}
 .features div+div {border-left:1px solid var(--line)}

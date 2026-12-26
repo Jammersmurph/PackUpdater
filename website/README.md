@@ -6,8 +6,9 @@ guides. Edit those guides on GitHub. To include a new guide, add its wiki
 filename and title to `pages` in `build.mjs`. Only the generated `dist/`
 directory goes to Pages. Search runs in the browser.
 
-`assets/packupdater.png` is a copy of the official logo from the root of the
-[companion installer](https://github.com/Jammersmurph/packwiz-installer).
+`assets/packupdater.png` is a transparent version of the official logo from the
+[companion installer](https://github.com/Jammersmurph/packwiz-installer), with
+the light background and outer border removed.
 Replace this one file to update the header, homepage, footer and favicon.
 
 ## Preview
