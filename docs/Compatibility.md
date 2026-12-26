@@ -16,6 +16,12 @@ with the Minecraft version, NeoForge version, Java version, and full launch log.
 These changes are included in 1.7.0 and later; the 1.6.3 jar
 does not contain the modern loader adapter or expanded version ranges.
 
+The 1.8.0 reliability changes use the same loader integrations. Local tests
+covered rollback, failed downloads, retries, verification, repair and backups
+on disposable packs. The desktop launch checks below are historical loader
+coverage, not a fresh set of 1.8.0 game launches. See the
+[recovery guide](https://github.com/Jammersmurph/PackUpdater/wiki/Troubleshooting-and-recovery).
+
 ## Desktop regression checks
 
 | Minecraft | NeoForge | Live checks |

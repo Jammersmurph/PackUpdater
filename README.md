@@ -18,13 +18,13 @@ Configured through a file in the instance, so players never need JVM arguments.
 
 Drop the jar in a modpack and it takes care of itself. On every launch, before mods load,
 PackUpdater syncs the instance against your pack's `pack.toml`: new mods arrive, changed files are
-replaced, removed files are cleaned up, and everything is verified against PackWiz's content
-hashes. PackUpdater's desktop experience includes:
+replaced, and removed files are cleaned up. Downloads are checked against PackWiz's
+content hashes before installation. PackUpdater's desktop experience includes:
 
 - A purple-themed progress window that closes automatically after updating.
 - Your modpack's name and custom artwork in the updater.
 - Searchable optional mods, with collapsible groups and group-wide selection.
-- An expandable activity log and download-error details.
+- Plain-language download errors with **Try again** and expandable technical details.
 
 These are standard PackUpdater features, delivered through its maintained
 [companion installer](https://github.com/Jammersmurph/packwiz-installer).
@@ -45,6 +45,38 @@ See [Compatibility](https://github.com/Jammersmurph/PackUpdater/wiki/Compatibili
 and [test details](docs/Compatibility.md) for loader integration,
 test coverage, and environment limitations. Expanded compatibility is included
 in 1.7.0 and later; the 1.6.3 jar does not include it.
+
+## Verify or repair an installation (1.8.0)
+
+If a download fails, start with **Try again**. It rechecks the pack and retries
+without applying a partial update. **Show details** is there if you need help.
+**Skip update**, when offered, continues without the update. For persistent
+problems, see [Troubleshooting and recovery](https://github.com/Jammersmurph/PackUpdater/wiki/Troubleshooting-and-recovery).
+
+Use the updated companion installer with PackUpdater 1.8.0. Older or third-party
+installers may ignore the request and run a normal update. The built-in direct
+engine also supports these requests.
+
+1. Close Minecraft. Inside the instance's game directory, create `.packupdater`
+   if needed, then create a plain text file named `request` inside it (no extension).
+2. Write **`verify`** to compare managed files against the currently hosted pack
+   without applying the update, or **`repair`** to recheck and apply it. Repair
+   may also install a newer pack version. Both require access to the pack.
+3. Launch normally. Check `.packupdater/last-update.properties` for proposed
+   or applied changes. A completed request removes the `request` file. Delete it
+   manually to cancel a queued request before launching.
+
+If an edited file would be replaced or removed, the updater copies it to
+`.packupdater/local-<id>/` first. The detailed report lists that directory.
+Copy back individual edits as needed. These backups are not automatically
+pruned. On migration from 1.7, the direct engine also backs up changed files
+when an old hash is unavailable. Keep enough free space for downloads and old
+copies. Do not delete `.packupdater/transaction` during recovery.
+
+For support, share `.packupdater/support.properties` (counts and runtime
+information only). The detailed report contains relative file names. Neither
+file is uploaded automatically. The two engines keep their own installation
+manifests; an older installer does not participate in locking or recovery.
 
 ## For modpack authors
 
@@ -136,6 +168,7 @@ See [installer source, artwork, and migration](https://github.com/Jammersmurph/P
 **[github.com/Jammersmurph/PackUpdater/wiki](https://github.com/Jammersmurph/PackUpdater/wiki)**
 
 - [Configuration](https://github.com/Jammersmurph/PackUpdater/wiki/Configuration) — every key, grouped by intent
+- [Troubleshooting and recovery](https://github.com/Jammersmurph/PackUpdater/wiki/Troubleshooting-and-recovery) — retry, verify, repair and recover local edits
 - [Compatibility](https://github.com/Jammersmurph/PackUpdater/wiki/Compatibility) — supported versions, one-jar installation, and verification
 - [Optional-mod groups](https://github.com/Jammersmurph/PackUpdater/wiki/Optional-mod-groups) — group configuration and selection behavior
 - [Installer and branding](https://github.com/Jammersmurph/PackUpdater/wiki/Installer-and-branding) — default source, artwork, and migration
@@ -146,13 +179,17 @@ See [installer source, artwork, and migration](https://github.com/Jammersmurph/P
 
 ## Publishing releases
 
-Push a `v<mod_version>` tag matching `gradle.properties` to publish a GitHub release.
+For coordinated changes, publish the companion installer first. Set `mod_version`
+in `gradle.properties`, add a matching `## <version> — <title>` section to
+`CHANGELOG.md`, and push to `main`. After a successful build, CI tags and releases
+the new version. Existing releases are skipped. Matching manual tags still work.
 If the tagged commit is on `main` and GitHub marks the release as the latest stable
 release, CI also uploads `packupdater.jar` to
 [Modrinth](https://modrinth.com/mod/packwiz-updater/) using the repository secret
 `MODRINTH_TOKEN`. The token must have permission to create versions on that project.
 Minecraft compatibility comes from `supported_minecraft_versions` in `gradle.properties`;
-the loader is NeoForge, and release notes are copied from GitHub.
+the loader is NeoForge, and release notes are copied from GitHub. A Modrinth
+upload failure does not fail CI or undo the GitHub release.
 
 ## Credits
 

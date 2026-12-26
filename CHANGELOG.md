@@ -1,5 +1,28 @@
 # PackUpdater changelog
 
+## 1.8.0 — installation reliability
+
+PackUpdater and its updated companion installer stage managed files before
+replacing or removing anything. They share an installation lock and a recovery
+journal, so a later launch can roll back an interrupted commit.
+
+- Stream downloads to disk and retry transient payload failures.
+- Explain update failures in plain language. **Show details** reveals technical
+  information, and **Try again** rechecks the pack without installing partial updates.
+- Back up detected local edits before replacing or removing them.
+- Request a one-time `verify` or `repair` using `.packupdater/request`.
+- Inspect the local file list in `.packupdater/last-update.properties` or
+  share the path-free summary in `.packupdater/support.properties`.
+- The direct engine now checks pack index and metafile hashes, respects
+  side restrictions and `preserve`, and retains known files it cannot
+  resolve through platform APIs.
+
+Forked installs require the matching companion update for these features.
+The companion defers approved MultiMC component edits until the pack succeeds.
+See [Troubleshooting and recovery](https://github.com/Jammersmurph/PackUpdater/wiki/Troubleshooting-and-recovery)
+for step-by-step instructions. No configuration change is needed for packs
+already using the default installer.
+
 ## 1.7.0 — wider NeoForge compatibility
 
 One drop-in jar now supports **NeoForge for Minecraft 1.20.1 through 26.3**.

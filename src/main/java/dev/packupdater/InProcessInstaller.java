@@ -1,14 +1,19 @@
 package dev.packupdater;
 
+import dev.packupdater.sync.InstallTransaction;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.security.DigestInputStream;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
-import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -58,15 +63,36 @@ public final class InProcessInstaller {
         // containing a "." segment, and comparing a normalised child against a non-normalised
         // parent makes startsWith() false, which silently refused every file in the pack.
         gameDir = gameDir.toAbsolutePath().normalize();
+        try (InstallTransaction tx = new InstallTransaction(gameDir)) {
+            try {
+                return syncLocked(gameDir, packUrl, side, client, progress, tx);
+            } catch (IOException | RuntimeException failure) {
+                tx.report("failed");
+                throw failure;
+            }
+        }
+    }
 
+    private static Result syncLocked(Path gameDir, String packUrl, String side, HttpClient client,
+            Progress progress, InstallTransaction tx) throws IOException {
+        Path manifest = gameDir.resolve("packupdater-manifest.json");
+        Map<String, String> previous = readManifest(manifest);
         String packToml = OptionalModFilter.fetch(client, packUrl);
         String indexFile = OptionalModFilter.readIndexFile(packToml, "index.toml");
         URI packUri = URI.create(packUrl);
         String indexUrl = packUri.resolve(indexFile).toString();
         String indexToml = OptionalModFilter.fetch(client, indexUrl);
         URI indexUri = URI.create(indexUrl);
+        String indexMetadata = OptionalModFilter.section(packToml, "index");
+        if (indexMetadata == null) throw new IOException("Missing pack index section");
+        checkMetadata(indexToml, indexMetadata, "sha256", indexFile);
 
         List<OptionalModFilter.Block> blocks = OptionalModFilter.parseIndex(indexToml);
+        String header = blocks.isEmpty() ? indexToml : indexToml.substring(0, blocks.get(0).start());
+        String defaultFormat = OptionalModFilter.value(header, "hash-format");
+        if (defaultFormat == null) defaultFormat = "sha256";
+        if (blocks.isEmpty() && !indexToml.matches("(?s).*\\bfiles\\s*=\\s*\\[\\s*\\].*"))
+            throw new IOException("Unrecognized pack index; refusing to remove installed files");
         String indexHash = sha256Hex(indexToml.getBytes(StandardCharsets.UTF_8));
 
         Map<String, String> manifestFiles = new LinkedHashMap<>();
@@ -79,17 +105,16 @@ public final class InProcessInstaller {
         for (OptionalModFilter.Block block : blocks) {
             String indexedPath = block.file();
             if (indexedPath == null || indexedPath.isBlank()) {
-                continue;
+                throw new IOException("Missing file path in pack index");
             }
             done++;
             if (progress != null) {
                 progress.applying(indexedPath, done, total);
             }
 
-            Entry entry = resolve(client, indexUri, gameDir, block);
+            Entry entry = resolve(client, indexUri, gameDir, block, defaultFormat, side);
             if (entry == null) {
-                skipped++;
-                continue;
+                throw new IOException("Invalid pack entry: " + indexedPath);
             }
             if (entry.excluded) {
                 // Not in the pack as far as the installer will ever see it, so nothing is
@@ -99,21 +124,40 @@ public final class InProcessInstaller {
             }
 
             Path target = entry.target;
+            String relative = gameDir.relativize(target).toString().replace('\\', '/');
+            if (target.equals(manifest) || target.equals(gameDir.resolve("packwiz.json")) || manifestFiles.containsKey(relative))
+                throw new IOException("Reserved or duplicate pack destination: " + relative);
+            if (entry.downloadUrl == null ||
+                    ("true".equals(OptionalModFilter.value(block.body(), "preserve")) && Files.isRegularFile(target))) {
+                if (previous.containsKey(relative)) manifestFiles.put(relative, previous.get(relative));
+                skipped++;
+                continue;
+            }
+            if (entry.expectedHash == null || entry.expectedHash.isBlank()) {
+                throw new IOException("Missing download hash for " + relative);
+            }
             if (hashMatches(target, entry.expectedHash, entry.expectedFormat)) {
                 validated++;
             } else {
-                byte[] body = download(client, entry.downloadUrl);
-                verify(body, entry.expectedHash, entry.expectedFormat, entry.downloadUrl);
-                writeAtomically(target, body);
+                if (Files.exists(target) && !unchanged(target, previous.get(relative))) tx.modified(target);
+                Path staged = tx.stage(target);
+                if (!tx.verifyOnly()) download(client, entry, staged, tx);
                 installed++;
             }
-            manifestFiles.put(
-                    target.toString().substring(gameDir.toString().length() + 1).replace('\\', '/'),
-                    entry.expectedHash);
+            manifestFiles.put(relative, entry.expectedFormat + ":" + entry.expectedHash);
         }
 
-        int removed = removeStale(gameDir, manifestFiles);
-        writeManifest(gameDir, packUrl, indexHash, manifestFiles, side);
+        int removed = 0;
+        for (var old : previous.entrySet()) {
+            if (manifestFiles.containsKey(old.getKey())) continue;
+            Path stale = safe(gameDir, old.getKey());
+            if (stale != null && tx.remove(stale)) {
+                if (!unchanged(stale, old.getValue())) tx.modified(stale);
+                removed++;
+            }
+        }
+        tx.commit(manifest, manifestBytes(packUrl, indexHash, manifestFiles, side));
+        if (tx.verifyOnly()) return new Result(0, validated, 0, skipped);
         return new Result(installed, validated, removed, skipped);
     }
 
@@ -127,7 +171,8 @@ public final class InProcessInstaller {
      * The artifact's real name comes from that file's {@code filename}, which is relative to the
      * metadata file's own directory.
      */
-    private static Entry resolve(HttpClient client, URI indexUri, Path gameDir, OptionalModFilter.Block block)
+    private static Entry resolve(HttpClient client, URI indexUri, Path gameDir, OptionalModFilter.Block block,
+            String defaultFormat, String side)
             throws IOException {
         String indexedPath = block.file();
         Path indexedRelative = safe(gameDir, indexedPath);
@@ -142,17 +187,15 @@ public final class InProcessInstaller {
                     indexedRelative,
                     indexUri.resolve(indexedPath).toString(),
                     expected,
-                    format == null ? "sha256" : format,
+                    format == null ? defaultFormat : format,
                     false);
         }
 
-        String meta;
-        try {
-            meta = OptionalModFilter.fetch(client, indexUri.resolve(indexedPath).toString());
-        } catch (IOException e) {
-            PackUpdater.LOGGER.warn("[PackUpdater] Skipping unreadable metadata {}: {}", indexedPath, e.toString());
-            return null;
-        }
+        String meta = OptionalModFilter.fetch(client, indexUri.resolve(indexedPath).toString());
+        checkMetadata(meta, block.body(), defaultFormat, indexedPath);
+        String declaredSide = OptionalModFilter.value(meta, "side");
+        if (declaredSide != null && !declaredSide.equalsIgnoreCase("both") && !declaredSide.equalsIgnoreCase(side))
+            return new Entry(indexedRelative, null, null, null, true);
         // Restricted platforms install no optional mods unless the pack author allowed this one.
         // Installing them here would put desktop-only mods on a phone, since there is no window
         // in which a player could have declined them.
@@ -184,11 +227,19 @@ public final class InProcessInstaller {
                     indexedPath,
                     mode == null || mode.isBlank() ? "" : " and mode=" + mode,
                     OptionalModFilter.value(meta, "name"));
-            return new Entry(target, null, null, null, true);
+            // Keep a previously installed copy when this engine cannot use the platform API.
+            return new Entry(target, null, null, null, false);
         }
         String hash = OptionalModFilter.value(OptionalModFilter.section(meta, "download"), "hash");
         String format = OptionalModFilter.value(OptionalModFilter.section(meta, "download"), "hash-format");
         return new Entry(target, url, hash, format == null ? "sha256" : format, false);
+    }
+
+    private static void checkMetadata(String text, String metadata, String defaultFormat, String name) throws IOException {
+        String format = OptionalModFilter.value(metadata, "hash-format");
+        String expected = OptionalModFilter.value(metadata, "hash");
+        String actual = hex(digestOf(format == null ? defaultFormat : format).digest(text.getBytes(StandardCharsets.UTF_8)));
+        if (!actual.equalsIgnoreCase(expected)) throw new IOException("Missing or invalid hash for " + name);
     }
 
     /** Resolves a pack-relative path, refusing anything that escapes the game directory. */
@@ -196,54 +247,77 @@ public final class InProcessInstaller {
         try {
             Path base = gameDir.toAbsolutePath().normalize();
             Path resolved = base.resolve(relative).normalize();
-            return resolved.startsWith(base) ? resolved : null;
+            if (!resolved.startsWith(base) || resolved.equals(base) || resolved.startsWith(base.resolve(".packupdater")))
+                return null;
+            for (Path path = resolved; !path.equals(base); path = path.getParent())
+                if (Files.isSymbolicLink(path)) return null;
+            return resolved;
         } catch (RuntimeException e) {
             return null;
         }
     }
 
-    private static byte[] download(HttpClient client, String url) throws IOException {
-        return OptionalModFilter.fetchBytes(client, url);
-    }
-
-    private static void verify(byte[] body, String expected, String format, String url) throws IOException {
-        if (expected == null || expected.isBlank()) {
-            return;
-        }
-        String actual = hex(digestOf(format, body));
-        if (!actual.equalsIgnoreCase(expected.replaceAll("[^0-9a-fA-F]", ""))) {
-            throw new IOException("Hash mismatch for " + url + ": expected " + expected + " but got " + actual);
-        }
-    }
-
-    private static boolean hashMatches(Path target, String expected, String format) {
-        if (expected == null || expected.isBlank() || !Files.isRegularFile(target)) {
-            return false;
-        }
+    private static void download(HttpClient client, Entry entry, Path staged, InstallTransaction tx) throws IOException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(entry.downloadUrl))
+                .timeout(Duration.ofSeconds(60)).header("User-Agent", "PackUpdater").build();
         try {
-            byte[] body = Files.readAllBytes(target);
-            return hex(digestOf(format, body)).equalsIgnoreCase(expected.replaceAll("[^0-9a-fA-F]", ""));
-        } catch (Exception e) {
-            return false;
+            for (int attempt = 0; ; attempt++) {
+                if (attempt > 0) {
+                    tx.retried();
+                    Thread.sleep(250L << (attempt - 1));
+                }
+                int status;
+                try {
+                    status = client.send(request, HttpResponse.BodyHandlers.ofFile(staged,
+                            java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING)).statusCode();
+                } catch (java.net.SocketException | java.net.http.HttpTimeoutException e) {
+                    if (attempt == 2) throw e;
+                    continue;
+                }
+                if (status / 100 == 2) break;
+                if (attempt == 2 || !List.of(408, 429, 500, 502, 503, 504).contains(status))
+                    throw new IOException("HTTP " + status + " for " + entry.target.getFileName());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted downloading " + entry.target.getFileName(), e);
         }
+        if (!hashMatches(staged, entry.expectedHash, entry.expectedFormat))
+            throw new IOException("Hash mismatch for " + entry.target.getFileName());
     }
 
-    private static byte[] digestOf(String format, byte[] body) throws IOException {
+    private static boolean unchanged(Path target, String prior) throws IOException {
+        if (prior == null || !prior.contains(":")) return false;
+        String[] parts = prior.split(":", 2);
+        return hashMatches(target, parts[1], parts[0]);
+    }
+
+    private static boolean hashMatches(Path target, String expected, String format) throws IOException {
+        if (!Files.isRegularFile(target)) return false;
+        MessageDigest digest = digestOf(format);
+        try (var input = new DigestInputStream(Files.newInputStream(target), digest)) {
+            input.transferTo(OutputStream.nullOutputStream());
+        }
+        return hex(digest.digest()).equalsIgnoreCase(expected);
+    }
+
+    private static MessageDigest digestOf(String format) throws IOException {
         String algorithm = switch (format == null ? "" : format.toLowerCase(Locale.ROOT)) {
             case "sha1" -> "SHA-1";
             case "md5" -> "MD5";
             case "sha512" -> "SHA-512";
-            default -> "SHA-256";
+            case "sha256" -> "SHA-256";
+            default -> throw new IOException("Unsupported hash format: " + format);
         };
         try {
-            return MessageDigest.getInstance(algorithm).digest(body);
+            return MessageDigest.getInstance(algorithm);
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IOException("Hash algorithm unavailable: " + algorithm, e);
         }
     }
 
     private static String sha256Hex(byte[] data) throws IOException {
-        return hex(digestOf("sha256", data));
+        return hex(digestOf("sha256").digest(data));
     }
 
     private static String hex(byte[] bytes) {
@@ -254,84 +328,25 @@ public final class InProcessInstaller {
         return out.toString();
     }
 
-    /**
-     * Writes via a sibling temp file then moves it into place, so an interrupted download can
-     * never leave a truncated jar where the game expects a complete one.
-     */
-    private static void writeAtomically(Path target, byte[] body) throws IOException {
-        Files.createDirectories(target.getParent());
-        Path temp = target.resolveSibling(target.getFileName() + ".packupdater-part");
-        Files.write(temp, body);
-        try {
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
-    }
-
-    /**
-     * Removes files this pack previously installed that the current index no longer lists.
-     *
-     * <p>Only paths recorded in our own manifest are ever considered, so a mod the player added
-     * by hand, or a config file belonging to another mod, is never touched.
-     */
-    private static int removeStale(Path gameDir, Map<String, String> current) {
-        Path manifest = gameDir.resolve("packupdater-manifest.json");
-        if (!Files.isRegularFile(manifest)) {
-            return 0;
-        }
-        int removed = 0;
-        for (String previously : readManifestPaths(manifest)) {
-            if (current.containsKey(previously)) {
-                continue;
-            }
-            Path stale = safe(gameDir, previously);
-            if (stale == null || !Files.exists(stale)) {
-                continue;
-            }
-            try {
-                Files.delete(stale);
-                removed++;
-            } catch (IOException e) {
-                PackUpdater.LOGGER.warn("[PackUpdater] Could not remove stale file {}: {}", previously, e.toString());
+    // The early loader has no guaranteed JSON library. Keep the 1.7 files array
+    // for downgrades, and key the new hash records by encoded relative path.
+    private static Map<String, String> readManifest(Path manifest) throws IOException {
+        Map<String, String> files = new LinkedHashMap<>();
+        if (Files.notExists(manifest)) return files;
+        boolean inFiles = false;
+        for (String line : Files.readAllLines(manifest)) {
+            String value = line.trim();
+            if (value.startsWith("\"files\": [")) inFiles = !value.endsWith("]");
+            else if (value.startsWith("]")) inFiles = false;
+            else if (inFiles && value.startsWith("\"")) {
+                files.put(value.substring(1, value.lastIndexOf('"')).replace("\\\"", "\"").replace("\\\\", "\\"), null);
+            } else if (value.startsWith("\"hash:")) {
+                int end = value.indexOf('"', 6);
+                String key = new String(Base64.getDecoder().decode(value.substring(6, end)), StandardCharsets.UTF_8);
+                files.replace(key, value.substring(end + 4, value.lastIndexOf('"')));
             }
         }
-        return removed;
-    }
-
-    private static List<String> readManifestPaths(Path manifest) {
-        List<String> paths = new ArrayList<>();
-        try {
-            String text = Files.readString(manifest, StandardCharsets.UTF_8);
-            int i = text.indexOf("\"files\"");
-            if (i < 0) {
-                return paths;
-            }
-            int open = text.indexOf('[', i);
-            int close = text.indexOf(']', open);
-            if (open < 0 || close < 0) {
-                return paths;
-            }
-            String inner = text.substring(open + 1, close);
-            int cursor = 0;
-            while (true) {
-                int quote = inner.indexOf('"', cursor);
-                if (quote < 0) {
-                    break;
-                }
-                int end = inner.indexOf('"', quote + 1);
-                if (end < 0) {
-                    break;
-                }
-                paths.add(inner.substring(quote + 1, end));
-                cursor = end + 1;
-            }
-        } catch (Exception e) {
-            PackUpdater.LOGGER.debug("[PackUpdater] Could not read previous manifest: {}", e.toString());
-        }
-        return paths;
+        return files;
     }
 
     /**
@@ -341,8 +356,7 @@ public final class InProcessInstaller {
      * Writing that one from here would make the two tools disagree about what is installed, and
      * the installer would then try to undo our work on its next run.
      */
-    private static void writeManifest(
-            Path gameDir, String packUrl, String indexHash, Map<String, String> files, String side) {
+    private static byte[] manifestBytes(String packUrl, String indexHash, Map<String, String> files, String side) {
         StringBuilder json = new StringBuilder();
         json.append("{\n");
         json.append("  \"packUrl\": \"").append(escape(packUrl)).append("\",\n");
@@ -355,13 +369,13 @@ public final class InProcessInstaller {
             json.append("\"").append(escape(file)).append("\"");
         }
         json.append(n == 0 ? "" : "\n  ");
-        json.append("]\n}\n");
-
-        try {
-            Files.writeString(gameDir.resolve("packupdater-manifest.json"), json.toString(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            PackUpdater.LOGGER.warn("[PackUpdater] Could not write manifest: {}", e.toString());
-        }
+        json.append("]");
+        files.forEach((path, hash) -> {
+            if (hash != null) json.append(",\n  \"hash:")
+                    .append(Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8)))
+                    .append("\": \"").append(escape(hash)).append("\"");
+        });
+        return json.append("\n}\n").toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static String escape(String value) {
