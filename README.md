@@ -8,7 +8,7 @@
 
 Configured through a file in the instance, so players never need JVM arguments.
 
-![GitHub Release](https://img.shields.io/github/v/release/Jammersmurph/PackUpdater) · [Wiki](https://github.com/Jammersmurph/PackUpdater/wiki) · [Report an issue](https://github.com/Jammersmurph/PackUpdater/issues) · [PackWiz](https://packwiz.infra.link)  
+![GitHub Release](https://img.shields.io/github/v/release/Jammersmurph/PackUpdater) · [Website](https://jammersmurph.github.io/PackUpdater/) · [Documentation](https://jammersmurph.github.io/PackUpdater/docs/) · [Report an issue](https://github.com/Jammersmurph/PackUpdater/issues) · [PackWiz](https://packwiz.infra.link)
 
 </div>
 
@@ -165,7 +165,7 @@ See [installer source, artwork, and migration](https://github.com/Jammersmurph/P
 
 ## Documentation
 
-**[github.com/Jammersmurph/PackUpdater/wiki](https://github.com/Jammersmurph/PackUpdater/wiki)**
+**[Browse and search the documentation](https://jammersmurph.github.io/PackUpdater/docs/)** or edit the guides on the [GitHub wiki](https://github.com/Jammersmurph/PackUpdater/wiki).
 
 - [Configuration](https://github.com/Jammersmurph/PackUpdater/wiki/Configuration) — every key, grouped by intent
 - [Troubleshooting and recovery](https://github.com/Jammersmurph/PackUpdater/wiki/Troubleshooting-and-recovery) — retry, verify, repair and recover local edits

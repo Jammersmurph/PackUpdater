@@ -1,0 +1,15 @@
+{
+  "name": "packupdater-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/space-grotesk": "^6.0.0",
+    "lucide-static": "^1.96.0",
+    "marked": "^18.4.4",
+    "sanitize-html": "^2.19.0"
+  }
+}

@@ -16,3 +16,6 @@ packupdater.pw.toml
 run/
 __pycache__/
 logs/
+website/node_modules/
+website/dist/
+website/wiki/

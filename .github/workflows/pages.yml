@@ -1,0 +1,57 @@
+name: Publish website
+
+on:
+  gollum:
+  workflow_dispatch:
+  # Release tags created by GITHUB_TOKEN do not trigger another push workflow.
+  # Wait for the mod workflow so the version badge uses the published release.
+  workflow_run:
+    workflows: [build]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Build static pages with the latest wiki and release
+        working-directory: website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.wiki.git" wiki
+          npm ci --ignore-scripts
+          tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          RELEASE_TAG="$tag" npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment
