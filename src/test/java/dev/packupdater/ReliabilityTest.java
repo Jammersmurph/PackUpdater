@@ -48,6 +48,44 @@ class ReliabilityTest {
     }
 
     @Test
+    void recoveryLeavesAlreadyCorrectFilesInPlaceAndChecksBeyondFirstBuffer() throws Exception {
+        Path work = Files.createDirectories(root.resolve(".packupdater/transaction"));
+        Path original = Files.writeString(root.resolve("loaded.jar"), "already correct");
+        Path link = Files.createLink(root.resolve("same-file"), original);
+        Files.copy(original, work.resolve("old-1"));
+        String prefix = "x".repeat(32768);
+        Files.writeString(work.resolve("old-0"), prefix + "A");
+        Files.writeString(root.resolve("changed"), prefix + "B");
+        Files.writeString(work.resolve("pending"), "count=2\npath.0=changed\npath.1=loaded.jar\n");
+        try (var ignored = new InstallTransaction(root)) {
+            assertTrue(Files.isSameFile(original, link), "An unchanged file must not be replaced");
+            assertEquals(prefix + "A", Files.readString(root.resolve("changed")));
+            assertFalse(Files.exists(work.resolve("pending")));
+        }
+    }
+
+    @Test
+    void blockedDestinationDoesNotPreventOtherRestoresAndRecoveryCanResume() throws Exception {
+        Path work = Files.createDirectories(root.resolve(".packupdater/transaction"));
+        Files.writeString(work.resolve("old-0"), "original");
+        Files.writeString(work.resolve("old-1"), "saved jar");
+        Files.writeString(root.resolve("config"), "changed");
+        // A directory reliably prevents replacement even on Unix, where open files can be renamed.
+        Path blocked = Files.createDirectory(root.resolve("locked.jar"));
+        Files.writeString(work.resolve("pending"), "count=2\npath.0=config\npath.1=locked.jar\n");
+        var error = assertThrows(InstallTransaction.RecoveryException.class, () -> new InstallTransaction(root));
+        assertEquals(Path.of("locked.jar"), error.relativePath);
+        assertEquals("original", Files.readString(root.resolve("config")));
+        assertTrue(Files.exists(work.resolve("pending")));
+        assertEquals("saved jar", Files.readString(work.resolve("old-1")));
+        Files.delete(blocked);
+        try (var ignored = new InstallTransaction(root)) {
+            assertEquals("saved jar", Files.readString(blocked));
+            assertFalse(Files.exists(work.resolve("pending")));
+        }
+    }
+
+    @Test
     void failedCommitRestoresDeletedFilesAndOldManifest() throws Exception {
         Path old = Files.writeString(root.resolve("obsolete"), "original");
         Path manifest = Files.writeString(root.resolve("manifest"), "v1");

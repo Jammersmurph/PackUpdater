@@ -1,5 +1,18 @@
 # PackUpdater changelog
 
+## 1.8.1 — recovery when Windows blocks a file
+
+PackUpdater and the companion installer now leave files in place when they
+already match the recovery copy. They briefly retry file moves denied by the OS.
+If a file still can't be restored, recovery continues with the other files and
+keeps the journal and backups for the next attempt. The companion installer
+identifies the blocked file and explains how to resume.
+
+**Already stuck on 1.8.0?** Close Minecraft and your launcher. If the updater
+can't update itself, replace the old `mods/packupdater.jar` with the jar from
+this release before relaunching. Leave `.packupdater/transaction` intact.
+See [recovery instructions](https://jammersmurph.github.io/PackUpdater/docs/troubleshooting-and-recovery/#recover-after-an-interruption).
+
 ## 1.8.0 — installation reliability
 
 PackUpdater and its updated companion installer stage managed files before

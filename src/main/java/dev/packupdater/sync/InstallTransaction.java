@@ -167,10 +167,24 @@ public final class InstallTransaction implements Closeable {
     }
 
     private static void move(Path from, Path to) throws IOException {
-        try {
-            Files.move(from, to, ATOMIC_MOVE, REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(from, to, REPLACE_EXISTING);
+        for (int attempt = 0; ; attempt++) {
+            try {
+                try {
+                    Files.move(from, to, ATOMIC_MOVE, REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(from, to, REPLACE_EXISTING);
+                }
+                return;
+            } catch (AccessDeniedException denied) {
+                // Windows scanners may briefly hold either file without delete sharing.
+                if (attempt == 3) throw denied;
+                try {
+                    Thread.sleep(100L << attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw denied;
+                }
+            }
         }
     }
 
@@ -196,7 +210,59 @@ public final class InstallTransaction implements Closeable {
             }
             Files.delete(pending);
         } catch (IOException | RuntimeException failure) {
-            try { restore(); } catch (IOException recovery) { failure.addSuppressed(recovery); }
+            try {
+                restore();
+            } catch (IOException recovery) {
+                // An unfinished rollback takes priority over the original update error.
+                recovery.addSuppressed(failure);
+                throw recovery;
+            }
+            throw failure;
+        }
+    }
+
+    public static final class RecoveryException extends IOException {
+        public final Path relativePath;
+
+        private RecoveryException(Path relativePath, IOException cause) {
+            super("Could not restore " + relativePath + "; recovery files retained", cause);
+            this.relativePath = relativePath;
+        }
+    }
+
+    // The installer still supports Java 8, so Files.mismatch is not available.
+    private static boolean sameContents(Path saved, Path current) throws IOException {
+        if (Files.notExists(current)) return false;
+        long remaining = Files.size(saved);
+        if (remaining != Files.size(current)) return false;
+        try (DataInputStream a = new DataInputStream(Files.newInputStream(saved));
+             DataInputStream b = new DataInputStream(Files.newInputStream(current))) {
+            byte[] left = new byte[32768], right = new byte[left.length];
+            while (remaining > 0) {
+                int n = (int) Math.min(remaining, left.length);
+                a.readFully(left, 0, n);
+                b.readFully(right, 0, n);
+                if (!Arrays.equals(left, right)) return false;
+                remaining -= n;
+            }
+            return a.read() == -1 && b.read() == -1;
+        }
+    }
+
+    private void restoreFile(Path path, int index) throws IOException {
+        Path old = work.resolve("old-" + index);
+        if (!Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Missing recovery file: " + old);
+        // The journal includes files the commit never reached, including the
+        // locked JAR that may have caused the failure in the first place.
+        if (sameContents(old, path)) return;
+        Files.createDirectories(path.getParent());
+        Path temp = Files.createTempFile(work, "restore-", ".tmp");
+        try {
+            Files.copy(old, temp, REPLACE_EXISTING, COPY_ATTRIBUTES);
+            move(temp, path);
+        } catch (IOException failure) {
+            try { Files.deleteIfExists(temp); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
         }
     }
@@ -208,19 +274,23 @@ public final class InstallTransaction implements Closeable {
         }
         int count = Integer.parseInt(journal.getProperty("count"));
         if (count < 1 || count > journal.size()) throw new IOException("Invalid recovery journal");
+        RecoveryException blocked = null;
         for (int i = count - 1; i >= 0; i--) {
-            Path path = checked(root.resolve(journal.getProperty("path." + i)));
-            if (journal.containsKey("new." + i)) Files.deleteIfExists(path);
-            else {
-                Path old = work.resolve("old-" + i);
-                if (!Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS))
-                    throw new IOException("Missing recovery file: " + old);
-                Path temp = Files.createTempFile(work, "restore-", ".tmp");
-                Files.copy(old, temp, REPLACE_EXISTING, COPY_ATTRIBUTES);
-                Files.createDirectories(path.getParent());
-                move(temp, path);
+            String relative = journal.getProperty("path." + i);
+            if (relative == null) throw new IOException("Missing recovery path " + i);
+            Path target = root.resolve(relative).normalize();
+            try {
+                Path path = checked(target);
+                if (journal.containsKey("new." + i)) Files.deleteIfExists(path);
+                else restoreFile(path, i);
+            } catch (IOException failure) {
+                RecoveryException entry = new RecoveryException(Paths.get(relative), failure);
+                if (blocked == null) blocked = entry;
+                else blocked.addSuppressed(entry);
             }
         }
+        // Never discard the journal or the originals while any file is unresolved.
+        if (blocked != null) throw blocked;
         Files.delete(pending);
     }
 
